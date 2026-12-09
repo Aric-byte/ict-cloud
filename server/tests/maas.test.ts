@@ -48,6 +48,40 @@ const FAILING_FETCH: typeof fetch = async () => {
     throw new Error('MaaS network timeout');
 };
 
+const ANALYSIS_INPUT = {
+    title: '华为云 RDS 安全公告',
+    content: '修复高危漏洞，建议尽快升级实例。',
+    defaultStacks: ['RDS'],
+};
+
+const ANALYSIS_SUCCESS_PAYLOAD = JSON.stringify({
+    impactLevel: 'HIGH',
+    techStacks: ['RDS'],
+    aiSummary: 'RDS 高危漏洞需要尽快升级。',
+    actionAdvice: ['升级实例版本', '完成数据备份'],
+});
+
+function scriptedFetch(statuses: readonly number[]): {
+    fetchImpl: typeof fetch;
+    calls: () => number;
+} {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+        const status = statuses[Math.min(calls, statuses.length - 1)] ?? 500;
+        calls += 1;
+        if (status === 200) {
+            return new Response(
+                JSON.stringify({
+                    choices: [{ message: { content: ANALYSIS_SUCCESS_PAYLOAD } }],
+                }),
+                { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+        }
+        return new Response('', { status });
+    };
+    return { fetchImpl, calls: () => calls };
+}
+
 describe('华为云 MaaS 智能分析', () => {
     it('解析 MaaS JSON 响应并清洗输出中的 XSS 片段', async () => {
         const payload = JSON.stringify({
@@ -165,6 +199,71 @@ describe('华为云 MaaS 智能分析', () => {
         expect(result.generationMode).toBe('LOCAL_RULE');
         expect(result.citations).toHaveLength(1);
         expect(result.answer).toContain('LOCAL_RULE');
+    });
+});
+
+function makeRecordingClient(
+    fetchImpl: typeof fetch,
+    delays: number[],
+    timeoutMs = 5000,
+): MaasIntelligence {
+    return new MaasIntelligence(
+        { ...OPTIONS, timeoutMs },
+        new LocalIntelligence(),
+        fetchImpl,
+        async (ms) => {
+            delays.push(ms);
+        },
+    );
+}
+
+describe('MaaS HTTP 错误重试与降级', () => {
+    it.each([403, 429, 503])('HTTP %i 先轻量退避重试再成功', async (status) => {
+        const scripted = scriptedFetch([status, 200]);
+        const delays: number[] = [];
+        const client = makeRecordingClient(scripted.fetchImpl, delays);
+
+        const result = await client.analyze(ANALYSIS_INPUT);
+
+        expect(result.generationMode).toBe('MAAS');
+        expect(scripted.calls()).toBe(2);
+        expect(delays).toEqual([500]);
+    });
+
+    it.each([429, 503])('HTTP %i 重试耗尽后降级 LOCAL_RULE', async (status) => {
+        const scripted = scriptedFetch([status]);
+        const delays: number[] = [];
+        const client = makeRecordingClient(scripted.fetchImpl, delays);
+
+        const result = await client.analyze(ANALYSIS_INPUT);
+
+        expect(result.generationMode).toBe('LOCAL_RULE');
+        expect(scripted.calls()).toBe(3);
+        expect(delays).toEqual([500, 1200]);
+    });
+
+    it.each([400, 401, 404])('HTTP %i 客户端错误不重试直接降级', async (status) => {
+        const scripted = scriptedFetch([status]);
+        const delays: number[] = [];
+        const client = makeRecordingClient(scripted.fetchImpl, delays);
+
+        const result = await client.analyze(ANALYSIS_INPUT);
+
+        expect(result.generationMode).toBe('LOCAL_RULE');
+        expect(scripted.calls()).toBe(1);
+        expect(delays).toEqual([]);
+    });
+
+    it('总超时不足以覆盖退避时不再重试', async () => {
+        const scripted = scriptedFetch([429]);
+        const delays: number[] = [];
+        const client = makeRecordingClient(scripted.fetchImpl, delays, 100);
+
+        const result = await client.analyze(ANALYSIS_INPUT);
+
+        expect(result.generationMode).toBe('LOCAL_RULE');
+        expect(scripted.calls()).toBe(1);
+        expect(delays).toEqual([]);
     });
 });
 

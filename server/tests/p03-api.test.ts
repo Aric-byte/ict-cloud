@@ -54,7 +54,17 @@ describe('P-03 订阅与投递 API', () => {
         expect(response.body.data.email).toBe('dev@example.com');
         expect(response.body.data.techStacks).toEqual(['RDS']);
         expect(response.body.data.minImpactLevel).toBe('HIGH');
+        expect(response.body.data.verifiedAt).toBeNull();
         subscriptionId = response.body.data.id;
+
+        // 未验证前不得收到任何简报，点击邮件确认链接后才生效。
+        const token = new URL(response.body.data.verificationUrl).searchParams.get('token') ?? '';
+        expect(token.length).toBeGreaterThan(0);
+        const confirmed = await request(harness.app).get(
+            `/api/v1/subscriptions/verify?token=${token}`,
+        );
+        expect(confirmed.status).toBe(200);
+        expect(confirmed.text).toContain('订阅已确认');
 
         const duplicate = await request(harness.app)
             .post('/api/v1/subscriptions')

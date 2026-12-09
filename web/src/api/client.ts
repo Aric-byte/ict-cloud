@@ -8,6 +8,8 @@ import type {
     ImpactLevel,
     ItemDetail,
     ItemPage,
+    SchedulerRunResult,
+    SchedulerStatus,
     Subscription,
     SubscriptionCreateInput,
     SubscriptionUpdateInput,
@@ -120,6 +122,20 @@ export const api = {
         request<Subscription>(`/api/v1/subscriptions/${subscriptionId}`, {
             method: 'PATCH',
             body: JSON.stringify(input),
+        }),
+
+    resendVerification: (subscriptionId: string) =>
+        request<Subscription>(`/api/v1/subscriptions/${subscriptionId}/resend`, {
+            method: 'POST',
+            body: '{}',
+        }),
+
+    schedulerStatus: () => request<SchedulerStatus>('/api/v1/scheduler'),
+
+    schedulerRun: () =>
+        request<SchedulerRunResult>('/api/v1/scheduler/run', {
+            method: 'POST',
+            body: '{}',
         }),
 
     dispatch: () =>

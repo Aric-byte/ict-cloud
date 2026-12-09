@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { TECH_STACKS } from './analysis.js';
 import { sha256Hex } from './fingerprint.js';
 import type { ImpactLevel, PulseItem, Subscription } from './types.js';
@@ -60,8 +62,28 @@ export function matchesSubscriptionProfile(
     return profile.techStacks.some((stack) => item.techStacks.includes(stack));
 }
 
+/** 只有邮箱所有权已确认且未停用的订阅才允许进入推送流程。 */
+export function isDeliverableSubscription(subscription: Subscription): boolean {
+    return subscription.active && subscription.verifiedAt !== null;
+}
+
 export function matchesSubscription(item: PulseItem, subscription: Subscription): boolean {
-    return subscription.active && matchesSubscriptionProfile(item, subscription);
+    return isDeliverableSubscription(subscription) && matchesSubscriptionProfile(item, subscription);
+}
+
+/** 32 字节随机令牌，base64url 编码，仅通过确认邮件送达邮箱所有者。 */
+export function createVerificationToken(): string {
+    return randomBytes(32).toString('base64url');
+}
+
+/** 明文令牌永不高持久化，只校验其 SHA-256 哈希。 */
+export function hashVerificationToken(token: string): string {
+    return sha256Hex(`huaweipulse:verify:${token}`);
+}
+
+/** 令牌格式校验：base64url 编码的 32 字节 = 43 个字符。 */
+export function isValidVerificationToken(token: string): boolean {
+    return /^[A-Za-z0-9_-]{43}$/.test(token);
 }
 
 export function filterDeliverableItems(

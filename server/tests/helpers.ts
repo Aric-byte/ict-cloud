@@ -9,10 +9,12 @@ import { LocalIntelligence } from '../src/infra/local-intelligence.js';
 import { DryRunMailer } from '../src/infra/mailer.js';
 import { MemoryPulseCache } from '../src/infra/memory-cache.js';
 import { MemoryRepository } from '../src/infra/memory-repository.js';
+import { createCronScheduler } from '../src/infra/cron-scheduler.js';
 import { AskService } from '../src/services/ask-service.js';
 import { ItemService, SourceService } from '../src/services/catalog-service.js';
 import { CollectService } from '../src/services/collect-service.js';
 import { DeliveryService } from '../src/services/delivery-service.js';
+import { SchedulerService } from '../src/services/scheduler-service.js';
 import { SubscriptionService } from '../src/services/subscription-service.js';
 
 export const FIXTURES_DIR = fileURLToPath(new URL('../fixtures', import.meta.url));
@@ -26,6 +28,7 @@ export interface TestHarness {
     mailer: DryRunMailer;
     subscriptionService: SubscriptionService;
     deliveryService: DeliveryService;
+    schedulerService: SchedulerService;
 }
 
 function buildHealthReport(): HealthReport {
@@ -87,13 +90,27 @@ export function buildTestHarness(options: { fixturesDir?: string } = {}): TestHa
         collectLockTtlMs: 1000,
     });
     const mailer = new DryRunMailer();
-    const subscriptionService = new SubscriptionService(repository);
+    const subscriptionService = new SubscriptionService({
+        subscriptions: repository,
+        mailer,
+        publicBaseUrl: 'http://localhost:3000',
+    });
     const deliveryService = new DeliveryService({
         subscriptions: repository,
         items: repository,
         deliveries: repository,
         mailer,
     });
+    const schedulerService = new SchedulerService(
+        createCronScheduler({
+            enabled: false,
+            expression: '0 */6 * * *',
+            onTick: async () => {
+                await collectService.collect();
+                await deliveryService.dispatch();
+            },
+        }),
+    );
 
     const app = createApp({
         collectService,
@@ -102,6 +119,7 @@ export function buildTestHarness(options: { fixturesDir?: string } = {}): TestHa
         askService: new AskService(repository, intelligence),
         subscriptionService,
         deliveryService,
+        schedulerService,
         healthProvider: async () => buildHealthReport(),
         capabilitiesProvider: async () => buildCapabilityReport(),
         staticDir: null,
@@ -116,5 +134,6 @@ export function buildTestHarness(options: { fixturesDir?: string } = {}): TestHa
         mailer,
         subscriptionService,
         deliveryService,
+        schedulerService,
     };
 }

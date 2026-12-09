@@ -28,6 +28,7 @@ test-results/
 .security/
 .codeartsdoer/specs/
 .arts/
+.workbuddy/
 
 # ===== 操作系统 =====
 .DS_Store

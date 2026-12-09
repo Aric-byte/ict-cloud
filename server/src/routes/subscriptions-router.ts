@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { renderVerificationResultPage } from '../domain/email.js';
 import { AppError } from '../domain/errors.js';
 import { DIGEST_FREQUENCIES, IMPACT_LEVELS } from '../domain/types.js';
 import type { DigestFrequency, ImpactLevel } from '../domain/types.js';
@@ -128,15 +129,47 @@ export function parseSubscriptionUpdate(body: unknown): SubscriptionUpdateInput 
     return patch;
 }
 
+/** 对外响应不暴露令牌哈希，避免把验证材料下发到浏览器。 */
+function toPublicSubscription(subscription: {
+    verificationTokenHash?: string | null;
+}): Record<string, unknown> {
+    const { verificationTokenHash, ...publicFields } = subscription;
+    void verificationTokenHash;
+    return publicFields;
+}
+
 export function createSubscriptionsRouter(subscriptionService: SubscriptionService): Router {
     const router = Router();
 
     router.get(
         '/',
         asyncHandler(async (_req, res) => {
-            sendOk(res, await subscriptionService.list());
+            const result = await subscriptionService.list();
+            sendOk(res, {
+                subscriptions: result.subscriptions.map(toPublicSubscription),
+            });
         }),
     );
+
+    // 邮件里的确认链接：直接返回可读结果页，而不是 JSON。
+    router.get('/verify', async (req, res) => {
+        const token = typeof req.query.token === 'string' ? req.query.token : '';
+        try {
+            await subscriptionService.verify(token);
+            res.status(200).type('html').send(renderVerificationResultPage(true, ''));
+        } catch (error) {
+            const appError = error instanceof AppError ? error : null;
+            const status = appError && appError.status < 500 ? appError.status : 500;
+            res.status(status)
+                .type('html')
+                .send(
+                    renderVerificationResultPage(
+                        false,
+                        appError?.message ?? '确认失败，请稍后重试',
+                    ),
+                );
+        }
+    });
 
     router.post(
         '/',
@@ -144,7 +177,27 @@ export function createSubscriptionsRouter(subscriptionService: SubscriptionServi
             const subscription = await subscriptionService.create(
                 parseSubscriptionCreate(req.body),
             );
-            sendOk(res, subscription, '订阅创建成功');
+            sendOk(
+                res,
+                toPublicSubscription(subscription),
+                '订阅已提交，请到邮箱点击确认链接完成验证',
+            );
+        }),
+    );
+
+    router.post(
+        '/:id/resend',
+        asyncHandler(async (req, res) => {
+            const subscriptionId = req.params.id;
+            if (typeof subscriptionId !== 'string' || !/^\d{1,19}$/.test(subscriptionId)) {
+                throw AppError.validation('订阅 ID 必须为数字');
+            }
+            const subscription = await subscriptionService.resend(subscriptionId);
+            sendOk(
+                res,
+                toPublicSubscription(subscription),
+                '确认邮件已重新发送',
+            );
         }),
     );
 
@@ -159,7 +212,7 @@ export function createSubscriptionsRouter(subscriptionService: SubscriptionServi
                 subscriptionId,
                 parseSubscriptionUpdate(req.body),
             );
-            sendOk(res, subscription, '订阅更新成功');
+            sendOk(res, toPublicSubscription(subscription), '订阅更新成功');
         }),
     );
 

@@ -129,6 +129,9 @@ export interface Subscription {
     minImpactLevel: ImpactLevel;
     digestFrequency: DigestFrequency;
     active: boolean;
+    verifiedAt: string | null;
+    /** DRY_RUN 演示时返回确认链接，便于离线答辩走完验证闭环。 */
+    verificationUrl?: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -188,6 +191,22 @@ export interface AskAnswer {
     answer: string;
     citations: AskCitation[];
     generationMode: GenerationMode;
+}
+
+export interface SchedulerStatus {
+    enabled: boolean;
+    expression: string;
+    active: boolean;
+    busy: boolean;
+    lastRunAt: string | null;
+    lastOutcome: 'SUCCESS' | 'FAILED' | 'SKIPPED' | null;
+    runCount: number;
+}
+
+export interface SchedulerRunResult {
+    triggered: boolean;
+    outcome: 'SUCCESS' | 'FAILED' | 'SKIPPED';
+    message?: string;
 }
 
 export interface DispatchResult {

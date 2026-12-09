@@ -84,6 +84,9 @@ interface SubscriptionRow {
     min_impact_level: ImpactLevel;
     digest_frequency: DigestFrequency;
     active: boolean;
+    verified_at: Date | string | null;
+    verification_expires_at: Date | string | null;
+    verification_token_hash: string | null;
     created_at: Date | string;
     updated_at: Date | string;
 }
@@ -197,6 +200,9 @@ function mapSubscription(row: SubscriptionRow): Subscription {
         minImpactLevel: row.min_impact_level,
         digestFrequency: row.digest_frequency,
         active: row.active,
+        verifiedAt: toIso(row.verified_at),
+        verificationExpiresAt: toIso(row.verification_expires_at),
+        verificationTokenHash: row.verification_token_hash,
         createdAt: toIso(row.created_at) ?? new Date(0).toISOString(),
         updatedAt: toIso(row.updated_at) ?? new Date(0).toISOString(),
     };
@@ -476,11 +482,21 @@ export class PgRepository
         return row ? mapSubscription(row) : null;
     }
 
+    async findSubscriptionByTokenHash(tokenHash: string): Promise<Subscription | null> {
+        const result = await this.pool.query<SubscriptionRow>(
+            'SELECT * FROM pulse_subscription WHERE verification_token_hash = $1 LIMIT 1',
+            [tokenHash],
+        );
+        const row = result.rows[0];
+        return row ? mapSubscription(row) : null;
+    }
+
     async createSubscription(input: SubscriptionCreateInput): Promise<Subscription> {
         const result = await this.pool.query<SubscriptionRow>(
             `INSERT INTO pulse_subscription (
-               subscriber_name, email, tech_stacks, min_impact_level, digest_frequency, active
-             ) VALUES ($1,$2,$3,$4,$5,$6)
+               subscriber_name, email, tech_stacks, min_impact_level, digest_frequency, active,
+               verified_at, verification_expires_at, verification_token_hash
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
              RETURNING *`,
             [
                 input.subscriberName,
@@ -489,6 +505,9 @@ export class PgRepository
                 input.minImpactLevel,
                 input.digestFrequency,
                 input.active,
+                input.verifiedAt ?? null,
+                input.verificationExpiresAt ?? null,
+                input.verificationTokenHash ?? null,
             ],
         );
         const row = result.rows[0];
@@ -507,7 +526,7 @@ export class PgRepository
         }
 
         const fields: string[] = [];
-        const values: Array<string | number | boolean | string[]> = [];
+        const values: Array<string | number | boolean | string[] | null> = [];
         if (patch.subscriberName !== undefined) {
             values.push(patch.subscriberName);
             fields.push(`subscriber_name = $${values.length}`);
@@ -531,6 +550,18 @@ export class PgRepository
         if (patch.active !== undefined) {
             values.push(patch.active);
             fields.push(`active = $${values.length}`);
+        }
+        if (patch.verifiedAt !== undefined) {
+            values.push(patch.verifiedAt);
+            fields.push(`verified_at = $${values.length}`);
+        }
+        if (patch.verificationExpiresAt !== undefined) {
+            values.push(patch.verificationExpiresAt);
+            fields.push(`verification_expires_at = $${values.length}`);
+        }
+        if (patch.verificationTokenHash !== undefined) {
+            values.push(patch.verificationTokenHash);
+            fields.push(`verification_token_hash = $${values.length}`);
         }
 
         if (fields.length === 0) {

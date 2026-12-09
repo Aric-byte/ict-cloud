@@ -23,6 +23,7 @@ import { createIntelligence } from './infra/maas-client.js';
 import { createMailer } from './infra/mailer.js';
 import { MemoryPulseCache } from './infra/memory-cache.js';
 import { MemoryRepository } from './infra/memory-repository.js';
+import { PortalJsonFetcher } from './infra/portal-json-fetcher.js';
 import { PgRepository } from './infra/pg-repository.js';
 import { locateServerRoot } from './infra/paths.js';
 import { runMigrations } from './infra/migration-runner.js';
@@ -31,6 +32,7 @@ import { AskService } from './services/ask-service.js';
 import { ItemService, SourceService } from './services/catalog-service.js';
 import { CollectService } from './services/collect-service.js';
 import { DeliveryService } from './services/delivery-service.js';
+import { SchedulerService } from './services/scheduler-service.js';
 import { SubscriptionService } from './services/subscription-service.js';
 
 const { Pool } = pg;
@@ -291,7 +293,7 @@ async function main(): Promise<void> {
     const collectService = new CollectService({
         sources: repository,
         items: repository,
-        fetchers: [new PublicSourceFetcher(), new FixtureFetcher()],
+        fetchers: [new PortalJsonFetcher(), new PublicSourceFetcher(), new FixtureFetcher()],
         intelligence,
         cache,
         fetchTimeoutMs: config.fetchTimeoutMs,
@@ -301,7 +303,11 @@ async function main(): Promise<void> {
         itemCacheTtlSeconds: config.redisItemTtlSeconds,
         dedupCacheTtlSeconds: config.redisDedupTtlSeconds,
     });
-    const subscriptionService = new SubscriptionService(repository);
+    const subscriptionService = new SubscriptionService({
+        subscriptions: repository,
+        mailer,
+        publicBaseUrl: config.publicBaseUrl,
+    });
     const deliveryService = new DeliveryService({
         subscriptions: repository,
         items: repository,
@@ -315,10 +321,11 @@ async function main(): Promise<void> {
         logger: (message) => console.log(message),
         onTick: async () => {
             const collectResult = await collectService.collect();
-            const dispatchResult = await deliveryService.dispatch();
+            // 每日窗口只处理 DAILY 订阅；IMMEDIATE 订阅由采集端点即时推送。
+            const dispatchResult = await deliveryService.dispatch(['DAILY']);
             console.log(
                 `[cron] 采集入库 ${collectResult.inserted} 条，` +
-                `推送 ${dispatchResult.delivered} 条，跳过 ${dispatchResult.skipped} 条。`,
+                `每日摘要推送 ${dispatchResult.delivered} 条，跳过 ${dispatchResult.skipped} 条。`,
             );
         },
     });
@@ -333,6 +340,7 @@ async function main(): Promise<void> {
         askService: new AskService(repository, intelligence),
         subscriptionService,
         deliveryService,
+        schedulerService: new SchedulerService(scheduler),
         healthProvider,
         capabilitiesProvider,
         staticDir,

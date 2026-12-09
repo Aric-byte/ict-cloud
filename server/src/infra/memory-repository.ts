@@ -212,11 +212,21 @@ export class MemoryRepository
         return subscription ? clone(subscription) : null;
     }
 
+    async findSubscriptionByTokenHash(tokenHash: string): Promise<Subscription | null> {
+        const subscription = this.subscriptions.find(
+            (candidate) => candidate.verificationTokenHash === tokenHash,
+        );
+        return subscription ? clone(subscription) : null;
+    }
+
     async createSubscription(input: SubscriptionCreateInput): Promise<Subscription> {
         const timestamp = new Date().toISOString();
         const subscription: Subscription = {
             ...clone(input),
             id: String(this.nextSubscriptionId),
+            verifiedAt: input.verifiedAt ?? null,
+            verificationExpiresAt: input.verificationExpiresAt ?? null,
+            verificationTokenHash: input.verificationTokenHash ?? null,
             createdAt: timestamp,
             updatedAt: timestamp,
         };

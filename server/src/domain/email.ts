@@ -148,6 +148,110 @@ function buildPlainText(
  * 响应式 HTML 邮件简报生成器（纯函数）。
  * 标题、摘要、行动建议、Diff 与 URL 全部经过实体转义与 http/https 白名单校验。
  */
+/**
+ * 邮箱确认链接点击后的结果页。文案全部来自服务端固定字符串，
+ * 动态消息一律实体转义，避免通过查询参数注入脚本。
+ */
+export function renderVerificationResultPage(success: boolean, message: string): string {
+    const safeMessage = escapeHtml(message);
+    const heading = success ? '订阅已确认' : '确认失败';
+    const detail = success
+        ? '邮箱所有权验证通过，后续动态将按您选择的频率自动发送到这个邮箱。'
+        : safeMessage;
+    const color = success ? '#067647' : '#b42318';
+
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${heading} · HuaweiPulse</title>
+<style>
+  body { margin: 0; padding: 40px 16px; background: #f4f6f8; color: #1d2939; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .card { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 16px; font-size: 22px; color: ${color}; }
+  p { line-height: 1.8; font-size: 14px; color: #344054; }
+  a { display: inline-block; margin-top: 18px; color: #1769e0; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>${heading}</h1>
+    <p>${detail}</p>
+    <a href="/">返回 HuaweiPulse 首页</a>
+  </div>
+</body>
+</html>`;
+}
+
+export interface VerificationEmailInput {
+    subscriberName: string;
+    email: string;
+    verificationUrl: string;
+    deliveryMode: DeliveryMode;
+    expiresAt: Date;
+}
+
+/**
+ * 邮箱所有权确认邮件（纯函数）。确认链接只发给提交邮箱的所有者，
+ * 未点击前订阅不会进入任何推送流程，从根本上阻止冒用他人邮箱。
+ */
+export function renderVerificationEmail(input: VerificationEmailInput): RenderedDigestEmail {
+    const name = safeText(input.subscriberName || '华为云开发者');
+    const address = safeText(input.email);
+    const href = safeHref(input.verificationUrl);
+    const expires = escapeHtml(input.expiresAt.toISOString().slice(0, 16).replace('T', ' '));
+    const button = href
+        ? `<a class="button" href="${href}" target="_blank" rel="noopener noreferrer">确认邮箱并启用订阅</a>`
+        : '<p class="alert">确认链接无效，请重新提交订阅。</p>';
+
+    return {
+        subject: '[HuaweiPulse] 请确认您的订阅邮箱',
+        text: [
+            `${name}，您好：`,
+            '',
+            `您（${address}）已提交 HuaweiPulse 华为云生态动态订阅。`,
+            '为确认这是本人操作并防止他人冒用您的邮箱，请点击下面的链接完成验证：',
+            '',
+            href ?? '（确认链接无效，请重新提交订阅）',
+            '',
+            `链接有效期至 ${expires} UTC，过期后需重新提交。`,
+            '若并非您本人提交，请忽略本邮件，无需任何操作。',
+        ].join('\n'),
+        html: `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>确认 HuaweiPulse 订阅邮箱</title>
+<style>
+  body { margin: 0; padding: 0; background: #f4f6f8; color: #1d2939; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 600px; margin: 0 auto; padding: 24px 14px 36px; }
+  .card { background: #ffffff; border-radius: 14px; padding: 28px; }
+  h1 { margin: 0 0 16px; font-size: 22px; color: #0b3b8c; }
+  p { margin: 0 0 12px; line-height: 1.8; font-size: 14px; color: #344054; }
+  .button { display: inline-block; margin: 18px 0; padding: 12px 26px; border-radius: 8px; background: #1769e0; color: #ffffff !important; text-decoration: none; font-size: 15px; }
+  .meta { margin-top: 20px; padding-top: 14px; border-top: 1px solid #eaecf0; color: #667085; font-size: 12px; line-height: 1.7; }
+  .alert { color: #b42318; }
+  .link { word-break: break-all; color: #475467; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>确认订阅邮箱</h1>
+      <p>${name}，您好：</p>
+      <p>您（${address}）已提交 HuaweiPulse 华为云生态动态订阅。为确认这是本人操作、防止他人冒用您的邮箱，请点击下方按钮完成验证：</p>
+      ${button}
+      <p class="link">若按钮无法点击，请复制以下地址到浏览器：<br />${href ?? '（无效链接）'}</p>
+      <p class="meta">链接有效期至 ${expires} UTC，过期后需重新提交。若并非您本人提交，请忽略本邮件，无需任何操作。<br />投递模式：${escapeHtml(input.deliveryMode)}</p>
+    </div>
+  </div>
+</body>
+</html>`,
+    };
+}
+
 export function renderDigestEmail(input: DigestEmailInput): RenderedDigestEmail {
     const subscriptionName = safeText(input.subscription.subscriberName || '华为云开发者');
     const date = formatDate(input.generatedAt);

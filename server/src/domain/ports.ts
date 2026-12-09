@@ -14,6 +14,8 @@ import type {
     PulseItem,
     PulseSource,
     RawContentItem,
+    SchedulerRunResult,
+    SchedulerStatus,
     SnapshotDiff,
     Subscription,
 } from './types.js';
@@ -24,7 +26,7 @@ export interface FetchOptions {
 }
 
 export interface SourceFetcher {
-    readonly kind: 'PUBLIC_HTTP' | 'FIXTURE';
+    readonly kind: 'PUBLIC_HTTP' | 'PORTAL_JSON' | 'FIXTURE';
     supports(source: PulseSource): boolean;
     fetch(source: PulseSource, options: FetchOptions): Promise<RawContentItem[]>;
 }
@@ -140,6 +142,10 @@ export interface SubscriptionCreateInput {
     minImpactLevel: ImpactLevel;
     digestFrequency: DigestFrequency;
     active: boolean;
+    verificationTokenHash?: string | null;
+    verificationExpiresAt?: string | null;
+    verifiedAt?: string | null;
+    verificationUrl?: string | null;
 }
 
 export interface SubscriptionUpdateInput {
@@ -149,12 +155,16 @@ export interface SubscriptionUpdateInput {
     minImpactLevel?: ImpactLevel;
     digestFrequency?: DigestFrequency;
     active?: boolean;
+    verificationTokenHash?: string | null;
+    verificationExpiresAt?: string | null;
+    verifiedAt?: string | null;
 }
 
 export interface SubscriptionRepository {
     listSubscriptions(): Promise<Subscription[]>;
     getSubscriptionById(subscriptionId: string): Promise<Subscription | null>;
     findSubscriptionByEmail(email: string): Promise<Subscription | null>;
+    findSubscriptionByTokenHash(tokenHash: string): Promise<Subscription | null>;
     createSubscription(input: SubscriptionCreateInput): Promise<Subscription>;
     updateSubscription(
         subscriptionId: string,
@@ -198,4 +208,10 @@ export interface MailSendResult {
 export interface MailPort {
     readonly mode: DeliveryMode;
     send(message: MailMessage): Promise<MailSendResult>;
+}
+
+/** 定时调度端口：供应用层查询状态与手动触发，屏蔽 node-cron 实现细节 */
+export interface SchedulerPort {
+    status(): SchedulerStatus;
+    trigger(): Promise<SchedulerRunResult>;
 }

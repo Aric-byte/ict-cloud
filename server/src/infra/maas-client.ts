@@ -80,6 +80,16 @@ const ANALYSIS_SYSTEM_PROMPT = [
     '只能依据用户提供的动态内容分析，不得编造事实。',
 ].join('\n');
 
+const RETRY_DELAYS_MS = [500, 1200] as const;
+
+function isRetryableStatus(status: number): boolean {
+    return status === 403 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function defaultSleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 const ASK_SYSTEM_PROMPT = [
     '你是华为云生态问答助手。',
     '只输出一个合法 JSON 对象，不要输出 Markdown、解释或代码围栏。',
@@ -105,7 +115,8 @@ export interface IntelligenceFactoryOptions {
 
 /**
  * 华为云 MaaS OpenAI 兼容客户端（未在 P-02 调用真实付费接口）。
- * 任一请求失败、超时或响应格式非法时平滑降级为 LocalIntelligence，并标记 LOCAL_RULE。
+ * 对 HTTP 403、429 与 5xx 做最多 2 次轻量指数退避重试（500ms、1200ms），
+ * 退避与每次请求都受总超时约束；其它错误或重试耗尽后平滑降级为 LocalIntelligence，并标记 LOCAL_RULE。
  */
 export class MaasIntelligence implements IntelligencePort {
     readonly mode = 'MAAS' as const;
@@ -115,6 +126,7 @@ export class MaasIntelligence implements IntelligencePort {
         private readonly options: MaasOptions,
         private readonly fallback: IntelligencePort,
         private readonly fetchImpl: typeof fetch = fetch,
+        private readonly sleepImpl: (ms: number) => Promise<void> = defaultSleep,
     ) { }
 
     private warnOnce(error: unknown): void {
@@ -127,41 +139,61 @@ export class MaasIntelligence implements IntelligencePort {
     }
 
     private async chat(messages: Array<{ role: 'system' | 'user'; content: string }>): Promise<string> {
-        const response = await this.fetchImpl(this.options.endpointUrl, {
-            method: 'POST',
-            headers: {
-                'content-type': 'application/json',
-                authorization: `Bearer ${this.options.apiKey}`,
-            },
-            body: JSON.stringify({
-                model: this.options.model,
-                temperature: 0.1,
-                messages,
-            }),
-            signal: AbortSignal.timeout(this.options.timeoutMs),
-        });
+        const deadline = Date.now() + this.options.timeoutMs;
+        for (let attempt = 0; ; attempt += 1) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw new Error('MaaS 请求超出总超时');
+            }
 
-        if (!response.ok) {
-            throw new Error(`MaaS HTTP ${response.status}`);
-        }
+            const response = await this.fetchImpl(this.options.endpointUrl, {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/json',
+                    authorization: `Bearer ${this.options.apiKey}`,
+                },
+                body: JSON.stringify({
+                    model: this.options.model,
+                    temperature: 0.1,
+                    messages,
+                }),
+                signal: AbortSignal.timeout(remaining),
+            });
 
-        const raw = await response.text();
-        if (raw.length > 2_000_000) {
-            throw new Error('MaaS 响应超出大小上限');
-        }
+            if (!response.ok) {
+                const status = response.status;
+                const delayMs = RETRY_DELAYS_MS[attempt];
+                if (!isRetryableStatus(status) || delayMs === undefined) {
+                    throw new Error(`MaaS HTTP ${status}`);
+                }
+                if (Date.now() + delayMs >= deadline) {
+                    throw new Error(`MaaS HTTP ${status}`);
+                }
+                if (response.body !== null) {
+                    await response.body.cancel().catch(() => undefined);
+                }
+                await this.sleepImpl(delayMs);
+                continue;
+            }
 
-        let payload: unknown;
-        try {
-            payload = JSON.parse(raw);
-        } catch {
-            throw new Error('MaaS 响应不是合法 JSON');
-        }
+            const raw = await response.text();
+            if (raw.length > 2_000_000) {
+                throw new Error('MaaS 响应超出大小上限');
+            }
 
-        const content = extractMessageContent(payload);
-        if (content === null) {
-            throw new Error('MaaS 响应缺少 message.content');
+            let payload: unknown;
+            try {
+                payload = JSON.parse(raw);
+            } catch {
+                throw new Error('MaaS 响应不是合法 JSON');
+            }
+
+            const content = extractMessageContent(payload);
+            if (content === null) {
+                throw new Error('MaaS 响应缺少 message.content');
+            }
+            return content;
         }
-        return content;
     }
 
     private parseAnalysis(raw: string, input: IntelligenceAnalyzeInput): PulseAnalysis | null {

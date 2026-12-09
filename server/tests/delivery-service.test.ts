@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PulseItem } from '../src/domain/types.js';
+import type { SubscriptionCreateInput } from '../src/domain/ports.js';
+import type { PulseItem, Subscription } from '../src/domain/types.js';
 import { DryRunMailer } from '../src/infra/mailer.js';
 import { MemoryRepository } from '../src/infra/memory-repository.js';
 import { DeliveryService } from '../src/services/delivery-service.js';
@@ -14,14 +15,29 @@ interface Harness {
 
 function buildHarness(): Harness {
     const repository = new MemoryRepository();
-    const subscriptions = new SubscriptionService(repository);
+    const mailer = new DryRunMailer();
+    const subscriptions = new SubscriptionService({
+        subscriptions: repository,
+        mailer,
+        publicBaseUrl: 'http://localhost:3000',
+    });
     const deliveries = new DeliveryService({
         subscriptions: repository,
         items: repository,
         deliveries: repository,
-        mailer: new DryRunMailer(),
+        mailer,
     });
     return { repository, subscriptions, deliveries };
+}
+
+/** 创建订阅并完成邮箱确认，使订阅进入可推送状态。 */
+async function createVerified(
+    harness: Harness,
+    input: SubscriptionCreateInput,
+): Promise<Subscription> {
+    const created = await harness.subscriptions.create(input);
+    const token = new URL(created.verificationUrl ?? '').searchParams.get('token') ?? '';
+    return harness.subscriptions.verify(token);
 }
 
 async function addItem(
@@ -47,7 +63,7 @@ async function addItem(
 describe('精准投递服务', () => {
     it('技术栈不匹配时不投递', async () => {
         const harness = buildHarness();
-        await harness.subscriptions.create({
+        await createVerified(harness, {
             subscriberName: 'DCS 订阅者',
             email: 'dcs@example.com',
             techStacks: ['DCS'],
@@ -72,7 +88,7 @@ describe('精准投递服务', () => {
 
     it('技术栈与影响等级精准匹配，且重复 dispatch 幂等', async () => {
         const harness = buildHarness();
-        const subscription = await harness.subscriptions.create({
+        const subscription = await createVerified(harness, {
             subscriberName: 'RDS 高影响订阅者',
             email: 'rds@example.com',
             techStacks: ['RDS'],
@@ -118,7 +134,7 @@ describe('精准投递服务', () => {
 
     it('DRY_RUN 落盘完整 HTML 且恶意内容不会进入邮件', async () => {
         const harness = buildHarness();
-        const subscription = await harness.subscriptions.create({
+        const subscription = await createVerified(harness, {
             subscriberName: '安全订阅者',
             email: 'security@example.com',
             techStacks: ['RDS'],
@@ -153,7 +169,7 @@ describe('精准投递服务', () => {
 
     it('测试简报可单独生成并带测试标识', async () => {
         const harness = buildHarness();
-        const subscription = await harness.subscriptions.create({
+        const subscription = await createVerified(harness, {
             subscriberName: '测试订阅者',
             email: 'test@example.com',
             techStacks: ['ModelArts'],

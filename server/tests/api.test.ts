@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { SOURCE_TYPES } from '../src/domain/types.js';
 import { buildTestHarness } from './helpers.js';
 
 const harness = buildTestHarness();
@@ -38,7 +39,7 @@ describe('HTTP API 路由校验', () => {
         expect(response.body.code).toBe(0);
         expect(response.body.data.sources).toHaveLength(3);
         for (const source of response.body.data.sources) {
-            expect(['RSS', 'HTML', 'FIXTURE']).toContain(source.sourceType);
+            expect(SOURCE_TYPES).toContain(source.sourceType);
         }
     });
 

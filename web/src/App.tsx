@@ -6,19 +6,24 @@ import { StatusBar } from './components/StatusBar';
 import { errorMessage } from './utils/format';
 import { AskView } from './views/AskView';
 import { DeliveriesView } from './views/DeliveriesView';
+import { PortalView } from './views/PortalView';
 import { RadarView } from './views/RadarView';
+import { SchedulerView } from './views/SchedulerView';
 import { SubscriptionsView } from './views/SubscriptionsView';
 
-type ViewKey = 'radar' | 'subscriptions' | 'deliveries' | 'ask';
+type ViewKey = 'radar' | 'subscriptions' | 'deliveries' | 'ask' | 'scheduler';
+type Mode = 'portal' | 'console';
 
 const TABS: Array<{ key: ViewKey; index: string; label: string; hint: string }> = [
     { key: 'radar', index: '01', label: '动态雷达', hint: '筛选与 Diff' },
-    { key: 'subscriptions', index: '02', label: '精准订阅', hint: '画像与测试' },
+    { key: 'subscriptions', index: '02', label: '精准订阅', hint: '画像与验证' },
     { key: 'deliveries', index: '03', label: '推送审计', hint: '邮件预览' },
     { key: 'ask', index: '04', label: '智能问答', hint: '引用溯源' },
+    { key: 'scheduler', index: '05', label: '调度中心', hint: '定时与频率' },
 ];
 
 export function App() {
+    const [mode, setMode] = useState<Mode>('portal');
     const [activeView, setActiveView] = useState<ViewKey>('radar');
     const [capabilities, setCapabilities] = useState<CapabilityReport | null>(null);
     const [capabilityLoading, setCapabilityLoading] = useState(true);
@@ -63,47 +68,75 @@ export function App() {
                 </div>
                 <div className="header-meta">
                     <span className="live-dot" aria-hidden="true" />
-                    <span>单端口工作台</span>
+                    <span>单端口服务</span>
                     <span className="version">v{capabilities?.version ?? '0.1.0'}</span>
                 </div>
             </header>
 
-            <StatusBar
-                capabilities={capabilities}
-                loading={capabilityLoading}
-                error={capabilityError}
-                onRefresh={() => void refreshCapabilities()}
-            />
-
-            <nav className="view-tabs" aria-label="功能视图">
-                {TABS.map((tab) => (
-                    <button
-                        type="button"
-                        key={tab.key}
-                        className={`view-tab ${activeView === tab.key ? 'active' : ''}`}
-                        onClick={() => setActiveView(tab.key)}
-                    >
-                        <span className="tab-index">{tab.index}</span>
-                        <span>
-                            <strong>{tab.label}</strong>
-                            <small>{tab.hint}</small>
-                        </span>
-                    </button>
-                ))}
+            <nav className="mode-switch" aria-label="使用身份">
+                <button
+                    type="button"
+                    className={mode === 'portal' ? 'active' : ''}
+                    onClick={() => setMode('portal')}
+                >
+                    订阅门户
+                    <small>面向用户 · 填邮箱后自动收简报</small>
+                </button>
+                <button
+                    type="button"
+                    className={mode === 'console' ? 'active' : ''}
+                    onClick={() => setMode('console')}
+                >
+                    运营工作台
+                    <small>面向管理员 · 采集与推送审计</small>
+                </button>
             </nav>
 
-            <main className="view-stage">
-                {activeView === 'radar' ? <RadarView /> : null}
-                {activeView === 'subscriptions' ? (
-                    <SubscriptionsView onOpenDeliveries={() => setActiveView('deliveries')} />
-                ) : null}
-                {activeView === 'deliveries' ? <DeliveriesView /> : null}
-                {activeView === 'ask' ? <AskView /> : null}
-            </main>
+            {mode === 'portal' ? (
+                <main className="view-stage">
+                    <PortalView />
+                </main>
+            ) : (
+                <>
+                    <StatusBar
+                        capabilities={capabilities}
+                        loading={capabilityLoading}
+                        error={capabilityError}
+                        onRefresh={() => void refreshCapabilities()}
+                    />
+
+                    <nav className="view-tabs" aria-label="功能视图">
+                        {TABS.map((tab) => (
+                            <button
+                                type="button"
+                                key={tab.key}
+                                className={`view-tab ${activeView === tab.key ? 'active' : ''}`}
+                                onClick={() => setActiveView(tab.key)}
+                            >
+                                <span className="tab-index">{tab.index}</span>
+                                <span>
+                                    <strong>{tab.label}</strong>
+                                    <small>{tab.hint}</small>
+                                </span>
+                            </button>
+                        ))}
+                    </nav>
+
+                    <main className="view-stage">
+                        {activeView === 'radar' ? <RadarView /> : null}
+                        {activeView === 'subscriptions' ? (
+                            <SubscriptionsView onOpenDeliveries={() => setActiveView('deliveries')} />
+                        ) : null}
+                        {activeView === 'deliveries' ? <DeliveriesView /> : null}
+                        {activeView === 'ask' ? <AskView /> : null}
+                        {activeView === 'scheduler' ? <SchedulerView /> : null}
+                    </main>
+                </>
+            )}
 
             <footer className="app-footer">
                 <span>HuaweiPulse Agent · 华为云生态动态智能感知与精准推送</span>
-                <span>外部内容已做 XSS 安全清洗 · 邮件预览使用 sandbox iframe</span>
+                <span>邮箱所有权需确认 · 外部内容已做 XSS 安全清洗</span>
             </footer>
         </div>
     );

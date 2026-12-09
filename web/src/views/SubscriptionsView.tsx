@@ -90,7 +90,7 @@ export function SubscriptionsView({ onOpenDeliveries }: SubscriptionsViewProps) 
                 setNotice('订阅画像已更新。');
             } else {
                 await api.createSubscription(form);
-                setNotice('订阅已创建，后续将按画像精准匹配。');
+                setNotice('订阅已提交，需到邮箱点击确认链接后才会生效。');
             }
             resetForm();
             await load();
@@ -121,6 +121,29 @@ export function SubscriptionsView({ onOpenDeliveries }: SubscriptionsViewProps) 
         try {
             const log = await api.sendTest(subscription.id);
             setNotice(`测试简报已生成：${statusLabel(log.status)}（可在推送审计中预览）。`);
+        } catch (cause) {
+            setError(errorMessage(cause));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const resendVerification = async (subscription: Subscription) => {
+        setBusyId(subscription.id);
+        setError(null);
+        setNotice(null);
+        try {
+            const updated = await api.resendVerification(subscription.id);
+            const url = updated.verificationUrl;
+            setNotice(
+                url
+                    ? '确认邮件已重新生成，演示模式下可直接点击下方链接完成验证。'
+                    : '确认邮件已重新发送，请到邮箱查收。',
+            );
+            if (url && /^https?:\/\//.test(url)) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            }
+            await load();
         } catch (cause) {
             setError(errorMessage(cause));
         } finally {
@@ -306,9 +329,19 @@ export function SubscriptionsView({ onOpenDeliveries }: SubscriptionsViewProps) 
                                             <p className="micro-text">{subscription.email}</p>
                                         </div>
                                         <span
-                                            className={`status-pill ${subscription.active ? 'good' : 'muted'}`}
+                                            className={`status-pill ${
+                                                subscription.verifiedAt === null
+                                                    ? 'pending'
+                                                    : subscription.active
+                                                        ? 'good'
+                                                        : 'muted'
+                                            }`}
                                         >
-                                            {subscription.active ? '启用中' : '已停用'}
+                                            {subscription.verifiedAt === null
+                                                ? '待邮箱确认'
+                                                : subscription.active
+                                                    ? '启用中'
+                                                    : '已停用'}
                                         </span>
                                     </div>
                                     <div className="tag-row">
@@ -343,6 +376,16 @@ export function SubscriptionsView({ onOpenDeliveries }: SubscriptionsViewProps) 
                                         >
                                             {subscription.active ? '停用' : '启用'}
                                         </button>
+                                        {subscription.verifiedAt === null ? (
+                                            <button
+                                                type="button"
+                                                className="ghost-button small"
+                                                disabled={busyId === subscription.id}
+                                                onClick={() => void resendVerification(subscription)}
+                                            >
+                                                重发确认邮件
+                                            </button>
+                                        ) : null}
                                         <button
                                             type="button"
                                             className="text-button"

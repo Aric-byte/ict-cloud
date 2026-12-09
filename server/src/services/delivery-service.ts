@@ -5,12 +5,14 @@ import {
     buildDeliveryDedupKey,
     buildTestDedupKey,
     filterDeliverableItems,
+    isDeliverableSubscription,
     matchesSubscriptionProfile,
 } from '../domain/subscription.js';
 import type {
     DeliveryLog,
     DeliveryPage,
     DeliveryQuery,
+    DigestFrequency,
     DispatchItemResult,
     DispatchResult,
     PulseItem,
@@ -107,10 +109,16 @@ export class DeliveryService {
         });
     }
 
-    async dispatch(): Promise<DispatchResult> {
+    /**
+     * @param frequencies 不传表示全部频率（运营手动推送）；
+     * 传入时只处理该频率的订阅，用于每日窗口 / 即时窗口分流。
+     */
+    async dispatch(frequencies?: readonly DigestFrequency[]): Promise<DispatchResult> {
         const startedAt = this.now();
         const subscriptions = (await this.deps.subscriptions.listSubscriptions()).filter(
-            (subscription) => subscription.active,
+            (subscription) =>
+                isDeliverableSubscription(subscription) &&
+                (!frequencies || frequencies.includes(subscription.digestFrequency)),
         );
         const recent = await this.recentItems();
         const results: DispatchItemResult[] = [];
@@ -216,6 +224,9 @@ export class DeliveryService {
         );
         if (!subscription) {
             throw AppError.notFound(`订阅不存在：${subscriptionId}`);
+        }
+        if (!isDeliverableSubscription(subscription)) {
+            throw AppError.validation('该订阅尚未完成邮箱验证，不能发送简报');
         }
 
         const recent = await this.recentItems();

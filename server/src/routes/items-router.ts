@@ -5,6 +5,7 @@ import { IMPACT_LEVELS } from '../domain/types.js';
 import type { ImpactLevel, ItemQuery } from '../domain/types.js';
 import type { ItemService } from '../services/catalog-service.js';
 import type { CollectService } from '../services/collect-service.js';
+import type { DeliveryService } from '../services/delivery-service.js';
 import { asyncHandler } from './async-handler.js';
 import { sendOk } from './response.js';
 
@@ -68,6 +69,8 @@ export function parseItemQuery(query: Record<string, unknown>): ItemQuery {
 export interface ItemsRouterDeps {
     collectService: CollectService;
     itemService: ItemService;
+    /** 采集完成后即时推送 IMMEDIATE 订阅；测试夹具可省略。 */
+    deliveryService?: DeliveryService;
 }
 
 export function createItemsRouter(deps: ItemsRouterDeps): Router {
@@ -90,7 +93,11 @@ export function createItemsRouter(deps: ItemsRouterDeps): Router {
             }
 
             const result = await deps.collectService.collect(sourceCode ? { sourceCode } : {});
-            sendOk(res, result, '采集完成');
+            let immediate = null;
+            if (deps.deliveryService) {
+                immediate = await deps.deliveryService.dispatch(['IMMEDIATE']);
+            }
+            sendOk(res, { ...result, immediateDispatch: immediate }, '采集完成');
         }),
     );
 

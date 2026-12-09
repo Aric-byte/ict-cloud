@@ -1,7 +1,7 @@
 export const IMPACT_LEVELS = ['HIGH', 'MEDIUM', 'INFO'] as const;
 export type ImpactLevel = (typeof IMPACT_LEVELS)[number];
 
-export const SOURCE_TYPES = ['RSS', 'HTML', 'FIXTURE'] as const;
+export const SOURCE_TYPES = ['RSS', 'HTML', 'FIXTURE', 'PORTAL_JSON'] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 export const GENERATION_MODES = ['MAAS', 'LOCAL_RULE'] as const;
@@ -142,6 +142,12 @@ export interface Subscription {
     minImpactLevel: ImpactLevel;
     digestFrequency: DigestFrequency;
     active: boolean;
+    /** 邮箱所有权确认时间；null 表示尚未验证，不得进入推送流程。 */
+    verifiedAt: string | null;
+    verificationExpiresAt: string | null;
+    verificationTokenHash: string | null;
+    /** DRY_RUN 演示用确认链接，SMTP 模式下为 null。 */
+    verificationUrl?: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -241,6 +247,29 @@ export interface CapabilityReport {
         xssSafeText: boolean;
         delivery: boolean;
     };
+}
+
+/** 定时调度器的运行时状态（纯数据契约，不含任何 I/O） */
+export interface SchedulerStatus {
+    enabled: boolean;
+    expression: string;
+    active: boolean;
+    busy: boolean;
+    lastRunAt: string | null;
+    lastOutcome: 'SUCCESS' | 'FAILED' | 'SKIPPED' | null;
+    runCount: number;
+}
+
+/** 一次手动/自动触发的执行结果 */
+export interface SchedulerRunResult {
+    triggered: boolean;
+    outcome: 'SUCCESS' | 'FAILED' | 'SKIPPED';
+    message?: string;
+}
+
+/** onTick 可选返回的摘要信息 */
+export interface SchedulerTickResult {
+    message: string;
 }
 
 export interface HealthReport {

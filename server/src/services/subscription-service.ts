@@ -1,4 +1,5 @@
 import { TECH_STACKS } from '../domain/analysis.js';
+import { renderVerificationEmail } from '../domain/email.js';
 import { AppError } from '../domain/errors.js';
 import {
     DIGEST_FREQUENCIES,
@@ -10,16 +11,22 @@ import type {
     Subscription,
 } from '../domain/types.js';
 import {
+    createVerificationToken,
+    hashVerificationToken,
     isTechStack,
     isValidEmail,
+    isValidVerificationToken,
     normalizeEmail,
     normalizeTechStacks,
 } from '../domain/subscription.js';
 import type {
+    MailPort,
     SubscriptionCreateInput,
     SubscriptionRepository,
     SubscriptionUpdateInput,
 } from '../domain/ports.js';
+
+const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 function isUniqueViolation(error: unknown): boolean {
     return (
@@ -81,11 +88,71 @@ function assertSubscriberName(value: string, email: string): string {
     return trimmed.length > 0 ? trimmed : email.split('@')[0] ?? '华为云开发者';
 }
 
+export interface SubscriptionServiceDeps {
+    subscriptions: SubscriptionRepository;
+    mailer: MailPort;
+    publicBaseUrl: string;
+    now?: () => Date;
+}
+
 export class SubscriptionService {
-    constructor(private readonly subscriptions: SubscriptionRepository) { }
+    private readonly now: () => Date;
+    private readonly publicBaseUrl: string;
+
+    constructor(private readonly deps: SubscriptionServiceDeps) {
+        this.now = deps.now ?? (() => new Date());
+        this.publicBaseUrl = deps.publicBaseUrl.replace(/\/$/, '');
+    }
 
     async list(): Promise<{ subscriptions: Subscription[] }> {
-        return { subscriptions: await this.subscriptions.listSubscriptions() };
+        return { subscriptions: await this.deps.subscriptions.listSubscriptions() };
+    }
+
+    private buildVerificationUrl(token: string): string {
+        return `${this.publicBaseUrl}/api/v1/subscriptions/verify?token=${encodeURIComponent(token)}`;
+    }
+
+    /** 生成新令牌、落库哈希、发送确认邮件；返回带演示链接的订阅对象。 */
+    private async issueVerification(subscription: Subscription): Promise<Subscription> {
+        const token = createVerificationToken();
+        const expiresAt = new Date(this.now().getTime() + VERIFICATION_TTL_MS);
+        const updated = await this.deps.subscriptions.updateSubscription(subscription.id, {
+            verificationTokenHash: hashVerificationToken(token),
+            verificationExpiresAt: expiresAt.toISOString(),
+            verifiedAt: null,
+            active: true,
+        });
+        if (!updated) {
+            throw AppError.notFound(`订阅不存在：${subscription.id}`);
+        }
+
+        const verificationUrl = this.buildVerificationUrl(token);
+        const rendered = renderVerificationEmail({
+            subscriberName: updated.subscriberName,
+            email: updated.email,
+            verificationUrl,
+            deliveryMode: this.deps.mailer.mode,
+            expiresAt,
+        });
+        const result = await this.deps.mailer.send({
+            to: updated.email,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+        });
+        if (result.status === 'FAILED') {
+            throw new AppError(
+                'INTERNAL_ERROR',
+                '确认邮件发送失败，请稍后重试',
+                503,
+                result.errorMessage ? { reason: result.errorMessage } : undefined,
+            );
+        }
+
+        return {
+            ...updated,
+            verificationUrl: this.deps.mailer.mode === 'DRY_RUN' ? verificationUrl : null,
+        };
     }
 
     async create(input: SubscriptionCreateInput): Promise<Subscription> {
@@ -99,25 +166,82 @@ export class SubscriptionService {
             active: input.active,
         };
 
-        const existing = await this.subscriptions.findSubscriptionByEmail(email);
+        const existing = await this.deps.subscriptions.findSubscriptionByEmail(email);
         if (existing) {
-            throw AppError.conflict('该邮箱已存在订阅');
+            if (existing.verifiedAt !== null) {
+                throw AppError.conflict('该邮箱已验证并订阅');
+            }
+            // 未验证时重复提交视为重新发送确认邮件，避免用户卡在待验证状态。
+            return this.issueVerification(existing);
         }
 
+        let created: Subscription;
         try {
-            return await this.subscriptions.createSubscription(normalized);
+            created = await this.deps.subscriptions.createSubscription({
+                ...normalized,
+                verifiedAt: null,
+                verificationExpiresAt: null,
+                verificationTokenHash: null,
+            });
         } catch (error) {
             if (isUniqueViolation(error)) {
                 throw AppError.conflict('该邮箱已存在订阅');
             }
             throw error;
         }
+
+        return this.issueVerification(created);
+    }
+
+    /** 校验邮件中的令牌； token 只匹配数据库里的哈希，且必须在有效期内。 */
+    async verify(token: string): Promise<Subscription> {
+        const candidate = token.trim();
+        if (!isValidVerificationToken(candidate)) {
+            throw AppError.validation('确认链接无效');
+        }
+        const subscription = await this.deps.subscriptions.findSubscriptionByTokenHash(
+            hashVerificationToken(candidate),
+        );
+        if (!subscription) {
+            throw AppError.validation('确认链接无效或已被使用');
+        }
+
+        const expiresAt = subscription.verificationExpiresAt;
+        if (expiresAt !== null && new Date(expiresAt).getTime() < this.now().getTime()) {
+            throw AppError.validation('确认链接已过期，请重新提交订阅');
+        }
+
+        const verified = await this.deps.subscriptions.updateSubscription(subscription.id, {
+            verifiedAt: this.now().toISOString(),
+            verificationExpiresAt: null,
+            verificationTokenHash: null,
+            active: true,
+        });
+        if (!verified) {
+            throw AppError.notFound(`订阅不存在：${subscription.id}`);
+        }
+        return verified;
+    }
+
+    async resend(subscriptionId: string): Promise<Subscription> {
+        const subscription = await this.deps.subscriptions.getSubscriptionById(subscriptionId);
+        if (!subscription) {
+            throw AppError.notFound(`订阅不存在：${subscriptionId}`);
+        }
+        if (subscription.verifiedAt !== null) {
+            throw AppError.validation('该订阅已完成邮箱验证');
+        }
+        return this.issueVerification(subscription);
     }
 
     async update(
         subscriptionId: string,
         patch: SubscriptionUpdateInput,
     ): Promise<Subscription> {
+        const current = await this.deps.subscriptions.getSubscriptionById(subscriptionId);
+        if (!current) {
+            throw AppError.notFound(`订阅不存在：${subscriptionId}`);
+        }
         const normalized: SubscriptionUpdateInput = {};
         if (patch.subscriberName !== undefined) {
             normalized.subscriberName = patch.subscriberName.trim();
@@ -127,7 +251,7 @@ export class SubscriptionService {
         }
         if (patch.email !== undefined) {
             normalized.email = assertEmail(patch.email);
-            const existing = await this.subscriptions.findSubscriptionByEmail(
+            const existing = await this.deps.subscriptions.findSubscriptionByEmail(
                 normalized.email,
             );
             if (existing && existing.id !== subscriptionId) {
@@ -149,7 +273,7 @@ export class SubscriptionService {
 
         let updated: Subscription | null;
         try {
-            updated = await this.subscriptions.updateSubscription(
+            updated = await this.deps.subscriptions.updateSubscription(
                 subscriptionId,
                 normalized,
             );
@@ -162,6 +286,11 @@ export class SubscriptionService {
 
         if (!updated) {
             throw AppError.notFound(`订阅不存在：${subscriptionId}`);
+        }
+
+        // 换绑邮箱必须重新验证，否则可把已验证状态带到他人邮箱。
+        if (normalized.email !== undefined && normalized.email !== current.email) {
+            return this.issueVerification(updated);
         }
         return updated;
     }

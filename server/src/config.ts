@@ -29,6 +29,7 @@ export interface AppConfig {
     fetchMaxItemsPerSource: number;
     cronEnabled: boolean;
     cronSchedule: string;
+    publicBaseUrl: string;
 }
 
 function parseInteger(value: string | undefined, fallback: number): number {
@@ -93,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         fetchTimeoutMs: clamp(parseInteger(env.FETCH_TIMEOUT_MS, 10000), 1000, 60000),
         fetchMaxItemsPerSource: clamp(parseInteger(env.FETCH_MAX_ITEMS_PER_SOURCE, 20), 1, 200),
         cronEnabled: env.CRON_ENABLED === 'true',
-        cronSchedule: nonEmpty(env.CRON_SCHEDULE) ?? '0 */6 * * *',
+        cronSchedule: nonEmpty(env.CRON_SCHEDULE) ?? '0 9 * * *',
+        publicBaseUrl: nonEmpty(env.PUBLIC_BASE_URL) ?? 'http://localhost:3000',
     };
 }
