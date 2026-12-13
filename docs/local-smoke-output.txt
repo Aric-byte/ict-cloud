@@ -1,0 +1,83 @@
+  INFO  .env 已临时移开（冒烟结束后自动恢复）
+
+===== 启动本地单端口实例 :3114 =====
+[server] HuaweiPulse Agent 已启动：http://0.0.0.0:3114 (db=MEMORY, redis=DISABLED, maas=LOCAL_RULE, mail=DRY_RUN, cron=DISABLED)
+  PASS  单端口服务已就绪 http://127.0.0.1:3114
+
+===== 1/8 健康检查 GET /health =====
+  PASS  HTTP 200 GET /health
+  PASS  GET /health code=0
+  PASS  health.service 正确
+  PASS  离线内存仓储降级生效
+  PASS  /health 不含凭据字段
+
+===== 2/8 能力状态 GET /api/v1/capabilities =====
+  PASS  HTTP 200 GET /api/v1/capabilities
+  PASS  GET /api/v1/capabilities code=0
+  PASS  MaaS 离线降级 LOCAL_RULE
+  PASS  Mail 离线降级 DRY_RUN
+  PASS  capabilities 不含凭据字段
+
+===== 3/8 看板四视图（静态托管 + SPA 回退） =====
+  PASS  GET / 单端口 SPA 命中
+  PASS  GET /radar 单端口 SPA 命中
+  PASS  GET /subscriptions 单端口 SPA 命中
+  PASS  GET /deliveries 单端口 SPA 命中
+
+===== 4/8 一键采集 POST /api/v1/items/collect =====
+[delivery] dispatch subscriptions=0 delivered=0 skipped=0 failed=0 dryRun=0
+  PASS  HTTP 200 POST /api/v1/items/collect
+  PASS  POST /api/v1/items/collect code=0
+  PASS  采集入库 3 条
+  PASS  HTTP 200 GET /api/v1/items?impactLevel=HIGH
+  PASS  GET /api/v1/items?impactLevel=HIGH code=0
+  PASS  HIGH 动态列表非空
+
+===== 5/8 邮箱本人验证闭环 + 邮件沙箱预览 =====
+  PASS  HTTP 200 POST /api/v1/subscriptions
+  PASS  POST /api/v1/subscriptions code=0
+  PASS  订阅创建返回 ID
+  PASS  DRY_RUN 回传确认链接
+[delivery] dispatch subscriptions=0 delivered=0 skipped=0 failed=0 dryRun=0
+  PASS  HTTP 200 POST /api/v1/deliveries/dispatch
+  PASS  POST /api/v1/deliveries/dispatch code=0
+  PASS  未验证订阅不进入任何推送（反骚扰）
+  PASS  确认链接返回 HTTP 200
+  PASS  确认页显示订阅已确认
+  PASS  HTTP 200 GET /api/v1/subscriptions
+  PASS  GET /api/v1/subscriptions code=0
+  PASS  本人确认后订阅 verifiedAt 已写入
+  PASS  HTTP 200 POST /api/v1/deliveries/test
+  PASS  POST /api/v1/deliveries/test code=0
+  PASS  测试简报 status=DRY_RUN
+  PASS  HTML 简报完整渲染
+  PASS  HTML 简报无 script 注入
+  PASS  测试简报 HTML 不含凭据字段
+
+===== 6/8 生态问答 POST /api/v1/ask =====
+  PASS  HTTP 200 POST /api/v1/ask
+  PASS  POST /api/v1/ask code=0
+  PASS  离线问答 generationMode=LOCAL_RULE
+  PASS  问答正文非空
+  PASS  问答返回引用来源
+
+===== 7/8 调度接口 GET /api/v1/scheduler 与 POST /api/v1/scheduler/run =====
+  PASS  HTTP 200 GET /api/v1/scheduler
+  PASS  GET /api/v1/scheduler code=0
+  PASS  调度状态可读
+[delivery] dispatch subscriptions=0 delivered=0 skipped=0 failed=0 dryRun=0
+[cron] 采集入库 28 条，每日摘要推送 0 条，跳过 0 条。
+  PASS  HTTP 200 POST /api/v1/scheduler/run
+  PASS  POST /api/v1/scheduler/run code=0
+  PASS  手动触发返回 triggered=true
+
+===== 8/8 安全配置静态核验（无云资源，替代云控制台截图） =====
+  PASS  Redis 认证走环境变量
+  PASS  Compose 凭据字段全部为环境变量占位符
+  PASS  Compose 无行内明文凭据赋值
+
+===== SMOKE SUMMARY =====
+PASS=52 FAIL=0
+ALL LOCAL SMOKE CHECKS PASSED
+Single-port server stopped.
+  INFO  .env 已原样恢复

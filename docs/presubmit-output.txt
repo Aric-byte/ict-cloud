@@ -1,0 +1,96 @@
+﻿
+===== Secrets Guard =====
+未发现明文凭据、私钥或真实连接串。
+PASSED: Secrets Guard
+
+===== Server Typecheck =====
+
+> @huaweipulse/server@0.1.0 typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json
+
+PASSED: Server Typecheck
+
+===== Server Lint =====
+
+> @huaweipulse/server@0.1.0 lint
+> eslint .
+
+PASSED: Server Lint
+
+===== Server Tests =====
+
+> @huaweipulse/server@0.1.0 test
+> vitest run --config vitest.config.ts
+
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/VScode Project/ICT/huawei-pulse/server[39m
+
+ [32m鉁?[39m tests/portal-fetcher.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m鉁?[39m tests/email.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 22[2mms[22m[39m
+ [32m鉁?[39m tests/xss.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m鉁?[39m tests/migration-sql.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 6[2mms[22m[39m
+ [32m鉁?[39m tests/subscription.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m鉁?[39m tests/domain-purity.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 34[2mms[22m[39m
+ [32m鉁?[39m tests/maas.test.ts [2m([22m[2m16 tests[22m[2m)[22m[90m 24[2mms[22m[39m
+ [32m鉁?[39m tests/cache.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 10[2mms[22m[39m
+ [32m鉁?[39m tests/cron.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 3[2mms[22m[39m
+ [32m鉁?[39m tests/snapshot-diff.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 51[2mms[22m[39m
+ [32m鉁?[39m tests/delivery-service.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 31[2mms[22m[39m
+ [32m鉁?[39m tests/subscription-verification.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 125[2mms[22m[39m
+ [32m鉁?[39m tests/fingerprint.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m鉁?[39m tests/scheduler.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+ [32m鉁?[39m tests/p02-api.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 91[2mms[22m[39m
+ [32m鉁?[39m tests/api.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 122[2mms[22m[39m
+ [32m鉁?[39m tests/p03-api.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 137[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m17 passed[39m[22m[90m (17)[39m
+[2m      Tests [22m [1m[32m99 passed[39m[22m[90m (99)[39m
+[2m   Start at [22m 19:50:27
+[2m   Duration [22m 5.19s[2m (transform 1.43s, setup 0ms, collect 16.45s, tests 758ms, environment 4ms, prepare 18.10s)[22m
+
+PASSED: Server Tests
+
+===== Web Typecheck =====
+
+> @huaweipulse/web@0.1.0 typecheck
+> tsc --noEmit
+
+PASSED: Web Typecheck
+
+===== Web Lint =====
+
+> @huaweipulse/web@0.1.0 lint
+> eslint .
+
+PASSED: Web Lint
+
+===== Web Build =====
+
+> @huaweipulse/web@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+[32m鉁?[39m 42 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.54 kB[22m[1m[22m[2m 鈹?gzip:  0.43 kB[22m
+[2mdist/[22m[35massets/index-Cdi7_L2s.css  [39m[1m[2m 19.41 kB[22m[1m[22m[2m 鈹?gzip:  4.84 kB[22m
+[2mdist/[22m[36massets/index-CUqwDGFC.js   [39m[1m[2m177.22 kB[22m[1m[22m[2m 鈹?gzip: 57.05 kB[22m
+[32m鉁?built in 2.21s[39m
+PASSED: Web Build
+
+===== Gate Summary =====
+
+Gate             Status
+----             ------
+Secrets Guard    PASSED
+Server Typecheck PASSED
+Server Lint      PASSED
+Server Tests     PASSED
+Web Typecheck    PASSED
+Web Lint         PASSED
+Web Build        PASSED
+
+
+ALL GATES PASSED

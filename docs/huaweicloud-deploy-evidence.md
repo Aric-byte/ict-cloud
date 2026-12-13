@@ -1,8 +1,8 @@
 # HuaweiPulse Agent — 部署与公网冒烟证据
 
 > 用途：P-06 上云部署的留证模板与当前状态记录。
-> **当前状态：P-06 未执行。** 无 ECS / EIP / 公网地址，未完成公网冒烟。本文不伪造任何云资源 ID、公网 IP 或成功截图。
-> 最近更新：2026-12-07。
+> **当前状态：P-06 未执行 apply。** 无 ECS / EIP / 公网地址，未完成公网冒烟。本文不伪造任何云资源 ID、公网 IP 或成功截图。
+> **2026-12-12 更新**：① 已用隔离端口 3114 完成本地 8 项全链路冒烟（52 项断言全 PASS，详见 `scripts/smoke-v2.ps1` 与 `docs/local-smoke-output.txt`），作为初赛离线演示证据；② 已备好原生 Terraform 上云配置 `deploy/`（validate 通过）与执行手册 `docs/huawei-cloud-runbook.md`，待用户注入 AK/SK 并确认费用后执行；不冒充公网部署。
 
 ---
 
@@ -10,10 +10,11 @@
 
 | 部署项 | 状态 | 说明 |
 | --- | --- | --- |
-| 本地单端口（3100） | `PASS` | 前后端同端口托管，`GET /` 200 + JS 资源 200，四视图看板可访问 |
+| 本地单端口（3114，隔离离线） | `PASS` | 2026-12-12 实测：前后端同端口托管，四视图 SPA 回退，8 项冒烟 52 断言全 PASS |
 | 本地生产构建 | `PASS` | `server` build + `web` build 均通过，`web/dist` 存在 |
 | 容器化预置 | `PASS`（静态） | 根目录 `Dockerfile`、`docker-compose.yml` 已提供，未实际 `docker build` |
-| P-06 auto-deploy 一键部署 | **未执行** | 待华为云 AK/SK 与代金券到位 |
+| P-06 Terraform IaC 配置 | `PASS`（校验） | 2026-12-12：`deploy/` 已编写并通过 `terraform fmt -check` 与 `terraform validate`（Success）；Provider 1.101.0 已 init 下载 |
+| P-06 实际 apply / auto-deploy | **未执行** | 待用户本人注入 AK/SK、确认按量计费费用；执行手册见 `docs/huawei-cloud-runbook.md` |
 | ECS / EIP / 安全组 | **未执行** | 无资源创建记录 |
 | 公网健康检查与冒烟 | **未执行** | 无公网地址，无法验证 |
 | 部署证据截图 / 录屏 | **未执行** | 待部署后人工留存 |
@@ -90,7 +91,25 @@ GET /api/v1/capabilities -> HTTP 200  code=0（数据库/Redis/MaaS/Mail 四项�
 | 5 | 邮件预览 | 视图 C 打开 `iframe sandbox` 预览 | HTML 渲染、链接真实可达 | 浏览器截图 | 未执行 |
 | 6 | 生态问答 | `POST /api/v1/ask` | `generationMode=MAAS`、含引用 | 终端输出截图 | 未执行 |
 | 7 | 调度接口 | `GET /api/v1/scheduler`、`POST /api/v1/scheduler/run` | 状态可读、手动触发成功 | 终端输出截图 | 未执行 |
-| 8 | 安全组 | 云控制台安全组规则 | 仅放行业务端口，禁止 0.0.0.0/0 的数据库端口 | 脱敏截图 | 未执行 |
+| 8 | 安全组 | 云控制台安全组规则 | 仅放行业务端口，禁止 0.0.0.0/0 的数据库端口 | 脱敏截图 | 未执行（本地以 Compose 凭据占位符静态核验代替） |
+
+### 本地离线冒烟结果（2026-12-12，非公网）
+
+脚本：`scripts/smoke-v2.ps1 -Port 3114`；输入：临时移开 `.env` 强制离线降级（结束后自动恢复），全程未读取/改动凭据内容。
+真实输出：`docs/local-smoke-output.txt` — `PASS=52 FAIL=0`，`ALL LOCAL SMOKE CHECKS PASSED`。
+
+| 检查项 | 本地结果 |
+| --- | --- |
+| 1 健康检查 | `PASS` — `db=MEMORY` 有界降级，`/health` 无凭据 |
+| 2 能力状态 | `PASS` — `maas=LOCAL_RULE`、`mail=DRY_RUN`，capabilities 无凭据 |
+| 3 看板四视图 | `PASS` — `/`、`/radar`、`/subscriptions`、`/deliveries` 单端口 SPA 回退 |
+| 4 一键采集 | `PASS` — Fixture 采集入库 3 条，HIGH 列表非空 |
+| 5 邮件预览 | `PASS` — 未验证订阅 0 投递 → 本人确认链接生效 → 测试简报 `DRY_RUN`、HTML 无 script、无凭据 |
+| 6 生态问答 | `PASS` — `generationMode=LOCAL_RULE`，回答含引用来源 |
+| 7 调度接口 | `PASS` — 状态可读、手动触发 `triggered=true` |
+| 8 安全配置 | `PASS`（静态核验）— Compose 凭据字段全为环境变量占位符，无行内明文；**云控制台安全组截图仍待真实上云后补** |
+
+> 上述为本地离线验证，**不构成公网部署证据**；公网 8 项检查状态保持不变，待 P-06 执行后回填。
 
 ---
 
